@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: platform-api-config
+  namespace: platform-demo
+data:
+  APP_VERSION: "0.1.0"
+  PORT: "8080"
