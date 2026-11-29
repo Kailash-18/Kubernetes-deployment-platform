@@ -30,17 +30,32 @@ module "vpc" {
   tags = local.common_tags
 }
 module "eks" {
-  source  = "terraform-aws-modules/eks/aws"
-  version = "21.29.0"
+  source             = "terraform-aws-modules/eks/aws"
+  version            = "21.29.0"
   name               = "${var.project_name}-${var.environment}"
   kubernetes_version = var.kubernetes_version
-  vpc_id     = module.vpc.vpc_id
-  subnet_ids = module.vpc.private_subnets
+  vpc_id             = module.vpc.vpc_id
+  subnet_ids         = module.vpc.private_subnets
 
-  endpoint_public_access  = true
-  endpoint_private_access = true
-  endpoint_public_access_cidrs = var.cluster_endpoint_public_access_cidrs
+  endpoint_public_access                   = true
+  endpoint_private_access                  = true
+  endpoint_public_access_cidrs             = var.cluster_endpoint_public_access_cidrs
   enable_cluster_creator_admin_permissions = true
+
+  access_entries = var.jenkins_role_arn == null ? {} : {
+    jenkins = {
+      principal_arn = var.jenkins_role_arn
+      policy_associations = {
+        deploy = {
+          policy_arn = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSEditPolicy"
+          access_scope = {
+            type       = "namespace"
+            namespaces = ["platform-demo"]
+          }
+        }
+      }
+    }
+  }
 
   eks_managed_node_groups = {
     general = {

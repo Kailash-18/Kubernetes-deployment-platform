@@ -1,57 +1,56 @@
 # Kubernetes Deployment Platform
 
-A Jenkins delivery pipeline for building, testing, and publishing a containerized API, then rolling it out to Kubernetes with automatic rollback on a failed rollout. Terraform provisions a repeatable AWS VPC and EKS cluster. Helm and Argo CD provide an alternative GitOps path.
+This project uses a Jenkins release pipeline for a containerized API on Amazon EKS. Terraform provisions the cluster; Jenkins tests, builds, publishes, deploys, verifies, and rolls back a failed release.
 
-> This demo creates real AWS resources that incur charges. Review the Terraform plan and AWS pricing before applying it.
+## Architecture
 
-## Included
+```mermaid
+flowchart TB
+    Source["GitHub repository"] -->|pull request or main| Jenkins["Jenkins: test, validate, build"]
+    Jenkins -->|main: publish image| GHCR["GitHub Container Registry"]
+    Jenkins -->|main: apply manifests and check rollout| Control["EKS API"]
+    Terraform["Terraform"] -->|provisions| VPC["VPC: two availability zones"]
+    Terraform -->|provisions| Control
+    subgraph Cluster["Amazon EKS cluster"]
+        Control -->|schedules| Nodes["Managed worker nodes in private subnets"]
+        Nodes --> Pods["Two API pods"]
+        Service["Internal ClusterIP Service"] -->|routes traffic| Pods
+    end
+    VPC -->|hosts nodes| Nodes
+    GHCR -->|pods pull image| Pods
+```
 
-- Terraform modules for a two-AZ VPC and Amazon EKS managed node group.
-- Flask API with health endpoints and a non-root Docker image.
-- Kubernetes manifests for Deployment, Service, Ingress, HPA, probes, and pod security.
-- Jenkins stages for build, API tests, GHCR publishing, Kubernetes rollout, and rollback on failure.
-- GitHub Actions workflows for container publishing and Terraform validation.
-- Helm chart and Argo CD Application for GitOps deployment.
-- Prometheus metrics endpoint and ServiceMonitor for Prometheus Operator discovery.
-- Grafana and Prometheus stack configuration under observability.
+Terraform creates public and private subnets in two zones; EKS workers run in the private subnets. Jenkins uses an IAM role with edit access limited to the `platform-demo` namespace. Pods pull the image from GHCR. The Service is internal; there is no public load balancer. See [architecture details](docs/architecture.md) for access and network boundaries.
 
-## Repository layout
+## Release pipeline
 
-- app: API source and Dockerfile
-- tests: API endpoint checks run by Jenkins
-- terraform: VPC and EKS infrastructure
-- kubernetes: deployment YAML
-- .github/workflows: build and infrastructure checks
-- charts/platform: Helm chart
-- argocd: GitOps Application
-- observability: Prometheus and Grafana chart settings
-- docs: architecture and deployment notes
+| Stage | Action |
+| --- | --- |
+| Test | Run API health and metrics checks |
+| Validate | Check Terraform formatting and configuration |
+| Build | Create a Docker image tagged with the Jenkins build number |
+| Publish | Push the image to GitHub Container Registry |
+| Deploy | Apply Kubernetes resources and update the image |
+| Verify | Wait for healthy rollout; restore the previous revision on failure |
 
-## Quick start
+Jenkins tests, validates, and builds pull requests. It publishes and deploys only from `main`. The first release has no previous revision to restore.
 
-1. Review docs/deployment.md and install the listed tools.
-2. Copy terraform/terraform.tfvars.example to terraform/terraform.tfvars, replace the example EKS API CIDR with your own public IP /32, and adjust region and node sizing.
-3. From terraform, run terraform init, terraform plan, inspect the resources, then terraform apply.
-4. Configure kubectl with the command printed by Terraform.
-5. Run the Jenkins pipeline on main to build, test, publish and roll out the API. Alternatively, push to main to build a SHA-tagged image with GitHub Actions, then promote its tag in the Helm chart.
-6. Install AWS Load Balancer Controller before applying the Ingress. Install Argo CD and the Prometheus Operator if using GitOps and monitoring.
+## Project files
 
-## GitOps and monitoring
+| Path | Contents |
+| --- | --- |
+| `terraform/` | VPC, EKS, worker nodes, and Jenkins access |
+| `app/` and `tests/` | API, Dockerfile, and API checks |
+| `kubernetes/` | Deployment, Service, ConfigMap, Namespace, and PodDisruptionBudget |
+| `Jenkinsfile` | Release and rollback pipeline |
+| `docs/` | [Architecture details](docs/architecture.md) and [Deployment doc](docs/deployment.md) |
 
-Install Argo CD, then apply argocd/application.yaml. The Application follows charts/platform from the main branch. Install kube-prometheus-stack with observability/kube-prometheus-stack-values.yaml, then deploy the Helm chart; its ServiceMonitor scrapes the API metrics endpoint. Choose the Jenkins rollout path or the Argo CD reconciliation path for a deployment, since Argo CD will revert direct image changes made by Jenkins.
+## Start here
 
-## Security notes
+1. Set your EKS API CIDR and Jenkins IAM role in `terraform/terraform.tfvars`. Keep real account details and credentials out of commits.
+2. Review `terraform plan`, then apply it in your AWS account.
+3. Create the `platform-demo` namespace as cluster administrator.
+4. Configure a Jenkins multibranch Pipeline with Docker, Python, Terraform, AWS CLI, kubectl, and a GHCR credential. Enable pull request discovery and GitHub webhooks.
+5. Merge to `main` to run a release. See the [Deployment doc](docs/deployment.md) for commands and cleanup.
 
-- Never commit Terraform state, terraform.tfvars, cloud credentials, registry tokens, or Kubernetes secrets.
-- EKS API access is identity-controlled; review public endpoint exposure and security groups for your account.
-- The sample Ingress does not configure TLS. Add DNS and HTTPS before a public deployment.
-- The NetworkPolicy example requires a CNI that enforces Kubernetes NetworkPolicy.
-- Use a secured remote Terraform backend with state locking for team use.
-
-## Cost and cleanup
-
-EKS, worker nodes, NAT Gateway, load balancers, and data transfer can incur charges. One NAT gateway is configured to reduce demo cost, at the cost of multi-AZ egress resilience. Remove infrastructure with terraform destroy and check AWS for remaining billable resources.
-
-## License
-
-MIT. See LICENSE.
+**Status:** This repository contains the implementation; it does not claim that AWS infrastructure or Jenkins has been deployed. EKS, EC2, NAT Gateway, and data transfer incur costs.

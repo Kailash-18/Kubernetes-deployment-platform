@@ -6,7 +6,7 @@ variable "aws_region" {
 variable "project_name" {
   description = "Resource naming prefix."
   type        = string
-  default     = "cloud-native-platform"
+  default     = "kubernetes-platform"
 }
 variable "environment" {
   description = "Environment name."
@@ -44,4 +44,10 @@ variable "node_desired_size" {
 variable "node_max_size" {
   type    = number
   default = 3
+}
+
+variable "jenkins_role_arn" {
+  description = "IAM role assumed by the Jenkins agent. When set, it gets edit access only in platform-demo."
+  type        = string
+  default     = null
 }

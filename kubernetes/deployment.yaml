@@ -25,14 +25,14 @@ spec:
           type: RuntimeDefault
       containers:
         - name: api
-          image: ghcr.io/kailash-18/kubernetes-deployment-platform:0.1.0
+          image: ghcr.io/kailash-18/kubernetes-deployment-platform:IMAGE_TAG_PLACEHOLDER
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8080
-          env:
-            - name: APP_VERSION
-              value: "0.1.0"
+          envFrom:
+            - configMapRef:
+                name: platform-api-config
           resources:
             requests:
               cpu: 100m
